@@ -30,6 +30,9 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
+# uploads (user generated content - store separately)
+public/uploads/
+
 # env files (can opt-in for committing if needed)
 .env*
 
