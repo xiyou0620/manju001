@@ -1,0 +1,308 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== 全局设置 ====================
+
+model GlobalSettings {
+  id        String   @id @default("singleton")
+  
+  // 火山引擎
+  volcanoApiKey  String  @default("")
+  volcanoBaseUrl String  @default("https://ark.cn-beijing.volces.com/api/v3")
+  
+  // AI中转站
+  relayApiKey    String  @default("")
+  relayBaseUrl   String  @default("https://manju.chat")
+  
+  // MiniMax 海螺
+  minimaxApiKey  String  @default("")
+  minimaxBaseUrl String  @default("https://api.minimaxi.com")
+  
+  // 速创API
+  suapiApiKey    String  @default("")
+  suapiBaseUrl   String  @default("https://api.suapi.top")
+  
+  // 视频生成默认参数
+  defaultVideoDuration   Int    @default(6)    // 默认视频时长(秒): 6 | 10
+  defaultVideoResolution String @default("768P") // 默认视频分辨率: 512P | 768P | 1080P
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ModelConfig {
+  id        String @id @default(cuid())
+  provider  String // "volcano" | "relay" | "minimax"
+  name      String // 模型名称，如 doubao-seed-1-6-251015
+  purpose   String // "script_parse" | "image_generation" | "video_generation"
+  apiFormat String @default("sora") // "sora" | "openai_video" | "minimax" — 仅视频生成模型需关注
+  sortOrder Int    @default(0)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model PromptTemplate {
+  id        String @id @default(cuid())
+  name      String // 提示词名称
+  type      String @unique // "script" | "character" | "scene" | "prop" | "shot_image" | "shot_video"
+  content   String @db.Text // 提示词内容，支持 {{变量}} 占位符
+  variables String @db.Text // JSON数组，存储可用变量列表
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==================== 项目 ====================
+
+model Project {
+  id          String @id @default(cuid())
+  name        String
+  description String @default("")
+  
+  chapters    Chapter[]
+  characters  Character[]
+  scenes      Scene[]
+  props       Prop[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==================== 章节 ====================
+
+model Chapter {
+  id          String @id @default(cuid())
+  projectId   String
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  title       String
+  aspectRatio String @default("16:9") // "16:9" | "9:16"
+  storyText   String @default("") @db.Text // 故事文案
+  sortOrder   Int    @default(0)
+  
+  // AI 解析相关
+  aiRawResponse String? @db.Text // AI返回的原始文本
+  aiModel       String? // 使用的AI模型名称
+  parsedAt      DateTime? // 解析时间
+  
+  shots       Shot[]
+  characterLinks ChapterCharacter[]
+  sceneLinks     ChapterScene[]
+  propLinks      ChapterProp[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==================== 分镜 ====================
+
+model Shot {
+  id         String @id @default(cuid())
+  chapterId  String
+  chapter    Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  
+  shotNumber     Int
+  camera         String @default("") // 镜头类型
+  cameraMovement String @default("") // 运镜方式
+  narration      String @default("") @db.Text // 解说文案
+  characterDesc  String @default("") @db.Text // 角色形象描述（原文）
+  sceneDesc      String @default("") @db.Text // 场景画面描述（原文）
+  
+  // 图片/视频状态
+  characterImageStatus  String @default("none") // none | generating | done | locked | failed
+  sceneImageStatus      String @default("none")
+  propImageStatus       String @default("none")
+  storyboardImageStatus String @default("none")
+  storyboardImageUrl    String? @db.Text
+  compositeImageStatus  String @default("none")
+  compositeImageUrl     String? @db.Text
+  videoStatus           String @default("none") // none | generating | done | locked | failed
+  videoUrl              String? @db.Text
+  videoTaskId           String? // 视频生成任务ID
+  
+  dialogues   Dialogue[]
+  characterLinks ShotCharacter[]
+  sceneLinks     ShotScene[]
+  propLinks      ShotProp[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Dialogue {
+  id      String @id @default(cuid())
+  shotId  String
+  shot    Shot @relation(fields: [shotId], references: [id], onDelete: Cascade)
+  
+  speaker   String // 对话人
+  content   String @db.Text // 对话内容
+  sortOrder Int    @default(0)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==================== 素材 ====================
+
+model Character {
+  id          String @id @default(cuid())
+  projectId   String
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  code        String // C001, C002, ...
+  name        String
+  appearance  String @default("") @db.Text // 外貌描述
+  costume     String @default("") @db.Text // 服装描述
+  hairStyle   String @default("") @db.Text // 发饰描述
+  personality String @default("") @db.Text // 性格特征
+  version     Int    @default(1) // 版本号
+  
+  imageUrl    String? @db.Text
+  imageStatus String  @default("none") // none | generating | done | locked | failed
+  
+  chapterLinks ChapterCharacter[]
+  shotLinks    ShotCharacter[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, code])
+}
+
+model Scene {
+  id          String @id @default(cuid())
+  projectId   String
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  code        String // S001, S002, ...
+  location    String
+  description String @default("") @db.Text
+  version     Int    @default(1)
+  
+  imageUrl    String? @db.Text
+  imageStatus String  @default("none")
+  
+  chapterLinks ChapterScene[]
+  shotLinks    ShotScene[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, code])
+}
+
+model Prop {
+  id          String @id @default(cuid())
+  projectId   String
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  code        String // P001, P002, ...
+  name        String
+  description String @default("") @db.Text
+  characterId String? // 关联角色（可为空）
+  version     Int     @default(1)
+  
+  imageUrl    String? @db.Text
+  imageStatus String  @default("none")
+  
+  chapterLinks ChapterProp[]
+  shotLinks    ShotProp[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, code])
+}
+
+// ==================== 关联表 ====================
+
+model ChapterCharacter {
+  id          String @id @default(cuid())
+  chapterId   String
+  chapter     Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  
+  @@unique([chapterId, characterId])
+}
+
+model ChapterScene {
+  id        String @id @default(cuid())
+  chapterId String
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  sceneId   String
+  scene     Scene @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  
+  @@unique([chapterId, sceneId])
+}
+
+model ChapterProp {
+  id        String @id @default(cuid())
+  chapterId String
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  propId    String
+  prop      Prop @relation(fields: [propId], references: [id], onDelete: Cascade)
+  
+  @@unique([chapterId, propId])
+}
+
+model ShotCharacter {
+  id          String @id @default(cuid())
+  shotId      String
+  shot        Shot @relation(fields: [shotId], references: [id], onDelete: Cascade)
+  characterId String
+  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  
+  @@unique([shotId, characterId])
+}
+
+model ShotScene {
+  id      String @id @default(cuid())
+  shotId  String
+  shot    Shot @relation(fields: [shotId], references: [id], onDelete: Cascade)
+  sceneId String
+  scene   Scene @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  
+  @@unique([shotId, sceneId])
+}
+
+model ShotProp {
+  id     String @id @default(cuid())
+  shotId String
+  shot   Shot @relation(fields: [shotId], references: [id], onDelete: Cascade)
+  propId String
+  prop   Prop @relation(fields: [propId], references: [id], onDelete: Cascade)
+  
+  @@unique([shotId, propId])
+}
+
+// ==================== 任务队列 ====================
+
+model Task {
+  id         String @id @default(cuid())
+  type       String // "script_parse" | "image_generation" | "video_generation" | "composite"
+  status     String @default("pending") // "pending" | "processing" | "completed" | "failed"
+  progress   Int    @default(0) // 0-100
+  
+  model      String? // 使用的模型名称
+  projectId  String?
+  chapterId  String?
+  targetId   String? // 目标对象ID
+  targetType String? // "shot" | "character" | "scene" | "prop"
+  
+  requestParams  String? @db.Text // JSON: 完整的请求参数（用于排查）
+  responseData   String? @db.Text // JSON: 完整的响应数据
+  errorMessage   String? @db.Text
+  
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
